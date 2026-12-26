@@ -1,0 +1,37 @@
+# Sends every new version of the game to itch.io by itself.
+# Needs two things: ITCH_TARGET below (itch username/neon-siege) and a secret called BUTLER_API_KEY in this project's settings.
+name: Send to itch.io
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', 'cover.jpg']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: itch
+  cancel-in-progress: false
+env:
+  ITCH_TARGET: ''
+jobs:
+  itch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack the game
+        run: |
+          mkdir game && cp -r index.html js vendor fonts licenses.txt favicon.png icon-192.png icon-512.png manifest.webmanifest game/
+          version=$(sed -n "s/.*VERSION = '\([^']*\)'.*/\1/p" js/report.js)
+          echo "VERSION=${version:?no version found}-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          find game -type f | wc -l
+      - name: Get butler, itch.io's own upload tool
+        run: |
+          curl -fsSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler && chmod +x butler/butler && ./butler/butler -V
+      - name: Send
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if [ -z "$ITCH_TARGET" ] || [ -z "$BUTLER_API_KEY" ]; then echo "::notice::Not connected to itch.io yet, so nothing was sent."; exit 0; fi
+          ./butler/butler push game "$ITCH_TARGET:html5" --userversion "$VERSION"
